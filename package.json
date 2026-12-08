@@ -1,7 +1,7 @@
 {
   "name": "metrika",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:w3c": "node scripts/test-w3c-android.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",

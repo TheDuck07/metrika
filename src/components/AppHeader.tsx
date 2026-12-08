@@ -22,7 +22,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ title }) => {
     .join('');
 
   return (
-    <header className="flex-none w-full z-40 bg-[#2B7BBE] dark:bg-[#1D649D] text-white shadow-[0_2px_12px_rgba(43,123,190,0.25)] transition-colors">
+    <header className="flex-none w-full z-40 bg-[#2875B7] dark:bg-[#1D649D] text-white shadow-[0_2px_12px_rgba(40,117,183,0.25)] transition-colors pt-[env(safe-area-inset-top,0px)]">
       <div className="h-16 px-4 flex items-center justify-between gap-2 max-w-md mx-auto">
         {/* Left: METRIKA Logo & Store Switcher */}
         <button

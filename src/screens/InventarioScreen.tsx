@@ -111,8 +111,8 @@ export const InventarioScreen: React.FC = () => {
     }
 
     const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionInstance; webkitSpeechRecognition?: new () => SpeechRecognitionInstance }).SpeechRecognition ||
-      (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionInstance; webkitSpeechRecognition?: new () => SpeechRecognitionInstance }).webkitSpeechRecognition;
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
       showToast('Toca el campo y usa el micrófono 🎙️ del teclado de tu teléfono para dictar.', 'info');
@@ -127,7 +127,7 @@ export const InventarioScreen: React.FC = () => {
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       showToast('Escuchando... Di el nombre del producto (ej: Ramo de flores)', 'info');
-      rec.onresult = (ev: SpeechRecognitionEvent) => {
+      rec.onresult = (ev: any) => {
         const spoken = ev.results[0][0].transcript;
         if (spoken) {
           setNewName(spoken.charAt(0).toUpperCase() + spoken.slice(1));

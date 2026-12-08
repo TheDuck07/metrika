@@ -1,21 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
-import { parseVoiceCommandLocally } from '../utils/voiceParser';
-import { ProductCategory } from '../types';
+import { parseVoiceCommandLocally, ParsedVoiceItem } from '../utils/voiceParser';
 
 interface VoiceRecorderModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-interface ParsedTransaction {
+interface ParsedVoiceTransaction {
   tipo: 'venta' | 'compra' | 'gasto';
-  concepto: string;
-  categoria: string;
-  monto: number;
-  cantidad: number;
-  unidad: string;
-  matchedProductId?: string | null;
+  items: ParsedVoiceItem[];
   metodoPago: 'efectivo' | 'qr';
   esFiado: boolean;
   clienteFiado?: string | null;
@@ -23,22 +17,22 @@ interface ParsedTransaction {
 }
 
 const SAMPLE_COMMANDS = [
-  'Venta de 2 Coca-Cola 2L',
-  'Venta 1 Ramo de flores por 25 Bs',
-  'Compré 10 kilos de arroz por 70 Bs',
+  'Vendí 2 Coca-Cola 2L y 3 kilos de arroz',
+  'Venta de 2 panes a 1 Bs y 1 leche a 6.50 Bs',
+  'Compré 10 kilos de arroz por 70 Bs y 2 aceites a 11 Bs',
   'Gasto de 45 bolivianos de luz',
-  'Venta fiada de aceite a Don Pedro',
-  'Cobré 15 Bs con QR por galletas',
+  'Venta fiada de 1 aceite a Don Pedro',
+  'Cobré 2 Coca-Colas con QR',
 ];
 
 export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, onClose }) => {
-  const { products, recordSale, recordDirectSale, recordExpense, recordPurchase, showToast } = useStore();
+  const { products, recordScannedTransaction, showToast } = useStore();
 
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [interimText, setInterimText] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [parsedTx, setParsedTx] = useState<ParsedTransaction | null>(null);
+  const [parsedTx, setParsedTx] = useState<ParsedVoiceTransaction | null>(null);
   const [audioFeedbackEnabled, setAudioFeedbackEnabled] = useState(true);
   const [speechApiSupported, setSpeechApiSupported] = useState(true);
   const [isOfflineVoice, setIsOfflineVoice] = useState(
@@ -76,7 +70,6 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
       setInterimText('');
       setParsedTx(null);
       setIsProcessing(false);
-      // Automatically prompt to listen if supported and online
       if (speechApiSupported && (typeof navigator === 'undefined' || navigator.onLine)) {
         startListening();
       } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -120,7 +113,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
       }
 
       const recognition = new SpeechRecognition();
-      recognition.lang = 'es-BO'; // Spanish - Bolivia
+      recognition.lang = 'es-BO';
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
@@ -206,7 +199,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
     }
   };
 
-  // Process text using Gemini endpoint first (if online), fallback to local NLP
+  // Process text using Gemini endpoint first (if online), fallback to multi-product local NLP
   const processVoiceText = async (textToProcess: string) => {
     if (!textToProcess.trim()) return;
     setIsProcessing(true);
@@ -215,7 +208,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2500); // 2.5s timeout max
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
 
         const response = await fetch('/api/parse-voice', {
           method: 'POST',
@@ -237,17 +230,43 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
 
         if (response.ok) {
           const json = await response.json();
-          if (json.success && json.data) {
+          if (json.success && json.data && Array.isArray(json.data.items) && json.data.items.length > 0) {
             const d = json.data;
+            const mappedItems: ParsedVoiceItem[] = d.items.map((it: any, idx: number) => {
+              const qty = Number(it.cantidad) > 0 ? Number(it.cantidad) : 1;
+              const matchedProd = it.matchedProductId
+                ? products.find((p) => p.id === it.matchedProductId)
+                : undefined;
+
+              let uPrice = Number(it.precioUnitario) > 0 ? Number(it.precioUnitario) : null;
+              let sub = Number(it.subtotal) > 0 ? Number(it.subtotal) : null;
+
+              if (uPrice === null && sub !== null) {
+                uPrice = Math.round((sub / qty) * 100) / 100;
+              } else if (uPrice !== null && sub === null) {
+                sub = Math.round(uPrice * qty * 100) / 100;
+              } else if (uPrice === null && matchedProd && matchedProd.price > 0) {
+                uPrice = matchedProd.price;
+                sub = Math.round(uPrice * qty * 100) / 100;
+              }
+
+              return {
+                id: `gemini-item-${Date.now()}-${idx}`,
+                name: String(it.producto || matchedProd?.name || 'Producto').trim(),
+                quantity: qty,
+                unit: it.unidad || matchedProd?.unit || 'ud',
+                unitPrice: uPrice,
+                subtotal: sub,
+                category: it.categoria || matchedProd?.category || 'Abarrotes',
+                matchedProductId: matchedProd ? matchedProd.id : null,
+                priceSource: uPrice === null ? 'missing' : matchedProd ? 'inventory' : 'spoken_unit',
+              };
+            });
+
             setEngineUsed('gemini');
             setParsedTx({
               tipo: d.tipo || 'venta',
-              concepto: d.concepto || textToProcess,
-              categoria: d.categoria || 'Venta Rápida',
-              monto: Number(d.monto) || 0,
-              cantidad: Number(d.cantidad) || 1,
-              unidad: d.unidad || 'ud',
-              matchedProductId: d.matchedProductId || null,
+              items: mappedItems,
               metodoPago: d.metodoPago === 'qr' ? 'qr' : 'efectivo',
               esFiado: Boolean(d.esFiado),
               clienteFiado: d.clienteFiado || null,
@@ -258,74 +277,120 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
           }
         }
       } catch {
-        // Network timeout / offline: proceed seamlessly to 100% offline local parser
+        // Network timeout / offline: seamlessly use local multi-product parser
       }
     }
 
-    // 2. 100% Offline Local Fallback NLP Parser (Zero tokens, Zero billing, Instant)
+    // 2. 100% Offline Multi-Product Local NLP Parser (Never invents random data)
     setEngineUsed('local');
     const localResult = parseVoiceCommandLocally(textToProcess, products);
-    const isFiadoLocal = textToProcess.toLowerCase().includes('fiado') || textToProcess.toLowerCase().includes('fía');
-    let clienteFiadoName: string | null = null;
-    if (isFiadoLocal) {
-      const matchCliente = textToProcess.match(/(?:a|de)\s+(don|doña|sr\.|sra\.)?\s*([a-záéíóúñ]+)/i);
-      if (matchCliente) {
-        clienteFiadoName = `${matchCliente[1] ? matchCliente[1] + ' ' : ''}${matchCliente[2]}`.trim();
-      }
-    }
-
-    const isQr = textToProcess.toLowerCase().includes('qr') || textToProcess.toLowerCase().includes('transferencia');
 
     setParsedTx({
       tipo: localResult.type,
-      concepto: localResult.title,
-      categoria: localResult.category,
-      monto: localResult.amount,
-      cantidad: localResult.qty,
-      unidad: localResult.unit,
-      matchedProductId: localResult.matchedProductId || null,
-      metodoPago: isQr ? 'qr' : 'efectivo',
-      esFiado: isFiadoLocal,
-      clienteFiado: clienteFiadoName,
-      confidence: localResult.confidence === 'high' ? 0.9 : 0.7,
+      items: localResult.items,
+      metodoPago: localResult.metodoPago,
+      esFiado: localResult.esFiado,
+      clienteFiado: localResult.clienteFiado || null,
+      confidence: localResult.confidence === 'high' ? 0.95 : localResult.confidence === 'medium' ? 0.75 : 0.5,
     });
     setIsProcessing(false);
   };
 
+  // Item editing helpers
+  const updateItem = (itemId: string, patch: Partial<ParsedVoiceItem>) => {
+    setParsedTx((prev) => {
+      if (!prev) return null;
+      const nextItems = prev.items.map((item) => {
+        if (item.id !== itemId) return item;
+        const updated = { ...item, ...patch };
+        // Keep subtotal synced with quantity * unitPrice
+        if ('quantity' in patch || 'unitPrice' in patch) {
+          if (updated.unitPrice !== null && updated.unitPrice > 0 && updated.quantity > 0) {
+            updated.subtotal = Math.round(updated.unitPrice * updated.quantity * 100) / 100;
+          } else {
+            updated.subtotal = null;
+          }
+        }
+        return updated;
+      });
+      return { ...prev, items: nextItems };
+    });
+  };
+
+  const removeItem = (itemId: string) => {
+    setParsedTx((prev) => {
+      if (!prev || prev.items.length <= 1) return prev;
+      return { ...prev, items: prev.items.filter((i) => i.id !== itemId) };
+    });
+  };
+
+  const addEmptyItem = () => {
+    setParsedTx((prev) => {
+      if (!prev) return null;
+      const newItem: ParsedVoiceItem = {
+        id: `voice-manual-${Date.now()}`,
+        name: '',
+        quantity: 1,
+        unit: 'ud',
+        unitPrice: null,
+        subtotal: null,
+        category: prev.tipo === 'gasto' ? 'Servicios' : 'Abarrotes',
+        matchedProductId: null,
+        priceSource: 'missing',
+      };
+      return { ...prev, items: [...prev.items, newItem] };
+    });
+  };
+
+  const totalAmount = parsedTx
+    ? Math.round(parsedTx.items.reduce((acc, it) => acc + (it.subtotal || 0), 0) * 100) / 100
+    : 0;
+
+  const hasInvalidItems = parsedTx
+    ? parsedTx.items.some(
+        (it) => !it.name.trim() || it.quantity <= 0 || it.unitPrice === null || it.unitPrice <= 0
+      )
+    : true;
+
   const handleConfirmTransaction = () => {
-    if (!parsedTx) return;
+    if (!parsedTx || parsedTx.items.length === 0) return;
 
-    const { tipo, concepto, monto, matchedProductId, cantidad, esFiado, clienteFiado, categoria } = parsedTx;
-
-    if (monto <= 0) {
-      showToast('Por favor verifica que el monto sea mayor a 0 Bs.', 'warning');
+    if (hasInvalidItems || totalAmount <= 0) {
+      showToast('Completa el nombre, cantidad y precio de cada producto antes de guardar.', 'warning');
       return;
     }
 
-    const displayTitle = esFiado && clienteFiado ? `${concepto} (Fiado a ${clienteFiado})` : concepto;
+    const { tipo, items, metodoPago, esFiado, clienteFiado } = parsedTx;
 
-    if (tipo === 'venta') {
-      if (matchedProductId) {
-        const prod = products.find((p) => p.id === matchedProductId);
-        if (prod) {
-          recordSale(prod.id, cantidad, displayTitle, monto);
-        } else {
-          recordDirectSale(displayTitle, monto, categoria);
-        }
-      } else {
-        recordDirectSale(displayTitle, monto, categoria);
-      }
-      speakFeedback(`Venta de ${concepto} por ${monto.toFixed(0)} bolivianos registrada`);
-      showToast(`¡Venta anotada por voz! +Bs. ${monto.toFixed(2)}`, 'success');
-    } else if (tipo === 'gasto') {
-      recordExpense(concepto, monto, categoria);
-      speakFeedback(`Gasto de ${concepto} por ${monto.toFixed(0)} bolivianos registrado`);
-      showToast(`¡Gasto anotado por voz! -Bs. ${monto.toFixed(2)}`, 'info');
-    } else if (tipo === 'compra') {
-      recordPurchase(concepto, monto, categoria);
-      speakFeedback(`Compra de ${concepto} por ${monto.toFixed(0)} bolivianos registrada`);
-      showToast(`¡Compra anotada por voz! -Bs. ${monto.toFixed(2)}`, 'info');
-    }
+    const baseTitle =
+      items.length === 1
+        ? `${items[0].quantity} ${items[0].unit}. ${items[0].name.trim()}`
+        : items.map((it) => `${it.quantity} ${it.name.trim()}`).join(' + ');
+
+    const displayTitle =
+      tipo === 'venta' && esFiado && clienteFiado?.trim()
+        ? `${baseTitle} (Fiado a ${clienteFiado.trim()})`
+        : baseTitle;
+
+    recordScannedTransaction({
+      tipo,
+      title: displayTitle,
+      amount: totalAmount,
+      category: items[0].category || (tipo === 'venta' ? 'Abarrotes' : tipo === 'compra' ? 'Mercadería' : 'Servicios'),
+      paymentMethod: metodoPago,
+      items: items.map((it) => ({
+        producto: it.name.trim(),
+        cantidad: it.quantity,
+        unidad: it.unit,
+        precioUnitario: it.unitPrice || 0,
+        matchedProductId: it.matchedProductId || undefined,
+      })),
+    });
+
+    const tipoLabel = tipo === 'venta' ? 'Venta' : tipo === 'compra' ? 'Compra' : 'Gasto';
+    speakFeedback(
+      `${tipoLabel} de ${items.length > 1 ? `${items.length} productos` : items[0].name} por ${totalAmount.toFixed(0)} bolivianos registrada`
+    );
 
     onClose();
   };
@@ -333,74 +398,85 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Anotar por voz"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
       <div
-        className="bg-white dark:bg-[#1A1F26] text-[#252524] dark:text-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 max-h-[88dvh] overflow-y-auto overscroll-contain modal-bottom-sheet"
+        className="bg-white dark:bg-[#1A1F26] text-[#252524] dark:text-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 max-h-[90dvh] overflow-y-auto overscroll-contain modal-bottom-sheet"
         style={{ touchAction: 'pan-y' }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-700 text-white flex items-center justify-center shadow-md">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#8EA838] to-[#728A25] text-white flex items-center justify-center shadow-md">
               <span className="material-symbols-outlined text-2xl">mic</span>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-lg text-stone-900 leading-tight">Anotar por Voz</h3>
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  {engineUsed === 'gemini' ? 'Gemini IA' : 'IA Local'}
+                <h3 className="font-extrabold text-lg text-[#252524] dark:text-white leading-tight">
+                  Anotar por Voz
+                </h3>
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-[#F4F8E8] dark:bg-lime-950/60 text-[#5B781E] dark:text-[#B0CC5D] border border-[#B0CC5D]/50">
+                  {engineUsed === 'gemini' ? 'Gemini IA' : 'Multi-Producto'}
                 </span>
               </div>
-              <p className="text-xs text-stone-500">Dicta ventas, compras o gastos fácilmente</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Dicta uno o varios productos con cantidad y precio
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-500 flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Cerrar dictado por voz"
+            className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
           >
             <span className="material-symbols-outlined text-lg">close</span>
           </button>
         </div>
 
         {/* Microphone Recording Visualizer */}
-        <div className="mt-4 p-5 rounded-3xl bg-gradient-to-b from-stone-900 via-stone-800 to-stone-900 text-white text-center relative overflow-hidden shadow-inner">
+        <div className="mt-4 p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-[#1E2530] via-[#252D3A] to-[#1A2029] text-white text-center relative overflow-hidden shadow-inner">
           <div className="relative z-10 flex flex-col items-center">
-            {/* Animated Mic Button */}
             <button
               type="button"
               onClick={handleMicClick}
-              className={`w-20 h-20 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-lg relative ${
+              aria-label={isListening ? 'Detener micrófono' : 'Activar micrófono para dictar'}
+              className={`w-18 h-18 sm:w-20 sm:h-20 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-lg relative ${
                 isListening
-                  ? 'bg-rose-500 text-white scale-110 shadow-rose-500/50'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white hover:scale-105 shadow-emerald-500/30'
+                  ? 'bg-[#EE754C] text-white scale-110 shadow-orange-500/50'
+                  : 'bg-[#8EA838] hover:bg-[#9DB844] text-white hover:scale-105 shadow-lime-500/30'
               }`}
             >
               {isListening && (
-                <span className="absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-75"></span>
+                <span className="absolute inset-0 rounded-full bg-[#EE754C] animate-ping opacity-75"></span>
               )}
               <span className="material-symbols-outlined text-4xl relative z-10">
                 {isListening ? 'mic' : 'mic_none'}
               </span>
             </button>
 
-            <span className="mt-3 text-xs font-bold tracking-wide uppercase text-stone-300">
-              {isListening ? '🔴 Escuchando... Habla ahora' : (isOfflineVoice || (typeof navigator !== 'undefined' && !navigator.onLine)) ? 'Modo sin internet (Offline)' : 'Toca el micrófono para hablar'}
+            <span className="mt-2.5 text-xs font-bold tracking-wide uppercase text-slate-300">
+              {isListening
+                ? '🔴 Escuchando... Habla ahora'
+                : isOfflineVoice || (typeof navigator !== 'undefined' && !navigator.onLine)
+                ? 'Modo sin internet (Offline)'
+                : 'Toca el micrófono para hablar'}
             </span>
 
-            {/* Live Transcript / Feedback */}
-            <div className="mt-3 min-h-[44px] w-full max-w-sm px-3 py-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 text-center flex items-center justify-center">
+            <div className="mt-2.5 min-h-[42px] w-full max-w-sm px-3 py-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 text-center flex items-center justify-center">
               {isListening ? (
-                <p className="text-sm font-medium text-emerald-300 italic animate-pulse">
+                <p className="text-sm font-medium text-[#B0CC5D] italic animate-pulse">
                   "{interimText || transcript || 'Esperando tu voz...'}"
                 </p>
               ) : transcript ? (
-                <p className="text-sm font-semibold text-white">
-                  "{transcript}"
-                </p>
+                <p className="text-sm font-semibold text-white">"{transcript}"</p>
               ) : (
-                <p className="text-xs text-stone-400">
-                  Ejemplo: "Venta de 2 Coca-Colas" o "Venta 1 Ramo por 25 Bs"
+                <p className="text-xs text-slate-300">
+                  Ej: "Vendí 2 Coca-Colas y 3 kilos de arroz a 9.50 Bs"
                 </p>
               )}
             </div>
@@ -408,7 +484,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
             {isProcessing && (
               <div className="mt-2 flex items-center gap-2 text-xs text-amber-300">
                 <span className="w-3.5 h-3.5 border-2 border-amber-300/30 border-t-amber-300 rounded-full animate-spin"></span>
-                <span>Analizando frase con IA...</span>
+                <span>Identificando productos, cantidades y precios...</span>
               </div>
             )}
           </div>
@@ -423,25 +499,25 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
             <div>
               <p className="font-bold">Dictado por voz sin internet (Offline):</p>
               <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 leading-snug">
-                Toca el recuadro de abajo y presiona el <strong>micrófono 🎙️ de tu teclado (Gboard/Android)</strong> para dictar por voz sin internet. La IA local lo interpretará de inmediato sin gastar megas.
+                Toca el recuadro de abajo y usa el <strong>micrófono 🎙️ de tu teclado</strong>. El detector local separará cada producto, cantidad y precio sin internet.
               </p>
             </div>
           </div>
         )}
 
-        {/* Input manual alternative / edit transcript */}
+        {/* Input manual / edit transcript */}
         <div className="mt-3">
-          <div className="flex items-center justify-between text-xs text-stone-500 mb-1">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
             <span>O escribe o dicta con tu teclado:</span>
             <button
               type="button"
               onClick={() => setAudioFeedbackEnabled(!audioFeedbackEnabled)}
-              className="text-[11px] font-semibold text-stone-600 hover:text-stone-900 flex items-center gap-1"
+              className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
             >
               <span className="material-symbols-outlined text-sm">
                 {audioFeedbackEnabled ? 'volume_up' : 'volume_off'}
               </span>
-              Voz de respuesta: {audioFeedbackEnabled ? 'Sí' : 'No'}
+              Voz: {audioFeedbackEnabled ? 'Sí' : 'No'}
             </button>
           </div>
           <div className="flex gap-2">
@@ -456,63 +532,70 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
                   processVoiceText(transcript);
                 }
               }}
-              placeholder="Ej: Anotar 3 paquetes de galletas por 15 Bs"
-              className="flex-1 px-3 py-2 text-sm rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+              placeholder="Ej: 2 Coca-Cola y 3 panes a 1 Bs"
+              className="flex-1 px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#20252D] text-[#252524] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2B7BBE]/20 focus:border-[#2B7BBE]"
             />
             <button
               type="button"
               onClick={() => processVoiceText(transcript)}
               disabled={!transcript.trim() || isProcessing}
-              className="px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-900 disabled:bg-stone-200 text-white disabled:text-stone-400 font-bold text-xs transition-colors cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-[#2B7BBE] hover:bg-[#1D649D] disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white disabled:text-slate-400 font-bold text-xs transition-colors cursor-pointer"
             >
-              Interpretar
+              Detectar
             </button>
           </div>
         </div>
 
         {/* Sample voice command chips */}
-        <div className="mt-3">
-          <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-1.5">
-            Prueba rápida con un clic:
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {SAMPLE_COMMANDS.map((sample, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  setTranscript(sample);
-                  processVoiceText(sample);
-                }}
-                className="text-[11px] px-2.5 py-1 rounded-full bg-stone-100 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-stone-200 text-stone-700 font-medium transition-colors cursor-pointer"
-              >
-                "{sample}"
-              </button>
-            ))}
+        {!parsedTx && (
+          <div className="mt-3">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+              Prueba rápida (1 o varios productos):
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {SAMPLE_COMMANDS.map((sample, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setTranscript(sample);
+                    processVoiceText(sample);
+                  }}
+                  className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-[#EAF3FA] dark:hover:bg-[#1E293B] hover:text-[#2B7BBE] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium transition-colors cursor-pointer text-left"
+                >
+                  "{sample}"
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Parsed Result Card */}
+        {/* Parsed Result Card (Multi-product support) */}
         {parsedTx && (
-          <div className="mt-4 p-4 rounded-2xl bg-stone-50 border-2 border-emerald-500/30 animate-in fade-in duration-200">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">
-                Operación detectada por la IA:
-              </span>
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F8FA] dark:bg-[#13171D] border-2 border-[#2B7BBE]/30 animate-in fade-in duration-200 space-y-3">
+            {/* Top row: Detected count + Tipo selector */}
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-black text-[#252524] dark:text-white uppercase tracking-wider">
+                  {parsedTx.items.length === 1
+                    ? '1 producto detectado'
+                    : `${parsedTx.items.length} productos detectados`}
+                </span>
+              </div>
               <div className="flex gap-1">
                 {(['venta', 'compra', 'gasto'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setParsedTx({ ...parsedTx, tipo: t })}
-                    className={`text-[11px] font-black uppercase px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                       parsedTx.tipo === t
                         ? t === 'venta'
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-[#8EA838] text-white'
                           : t === 'compra'
-                          ? 'bg-amber-600 text-white'
+                          ? 'bg-[#EE754C] text-white'
                           : 'bg-rose-600 text-white'
-                        : 'bg-stone-200 text-stone-600'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     {t}
@@ -521,136 +604,216 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({ isOpen, 
               </div>
             </div>
 
-            <div className="space-y-3">
-              {/* Concepto */}
-              <div>
-                <label className="block text-[11px] font-bold text-stone-600 uppercase mb-0.5">
-                  Concepto / Detalle
-                </label>
-                <input
-                  type="text"
-                  value={parsedTx.concepto}
-                  onChange={(e) => setParsedTx({ ...parsedTx, concepto: e.target.value })}
-                  className="w-full px-3 py-1.5 text-sm font-semibold rounded-lg border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                />
+            {/* Warning if any item is missing a price (never invented!) */}
+            {parsedTx.items.some((it) => it.unitPrice === null || it.unitPrice <= 0) && (
+              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
+                <span className="material-symbols-outlined text-amber-600 text-lg shrink-0">info</span>
+                <span className="font-semibold leading-snug">
+                  No inventamos precios al azar: ingresa el precio unitario en los productos marcados en naranja.
+                </span>
               </div>
+            )}
 
-              {/* Grid: Monto + Cantidad */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-stone-600 uppercase mb-0.5">
-                    Monto Total (Bs.)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400">
-                      Bs.
-                    </span>
-                    <input
-                      type="number"
-                      step="any"
-                      value={parsedTx.monto || ''}
-                      onChange={(e) =>
-                        setParsedTx({ ...parsedTx, monto: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-8 pr-2.5 py-1.5 text-sm font-black text-stone-900 rounded-lg border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
+            {/* List of detected items */}
+            <div className="space-y-2.5 max-h-64 overflow-y-auto pr-0.5">
+              {parsedTx.items.map((item, idx) => {
+                const missingPrice = item.unitPrice === null || item.unitPrice <= 0;
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl bg-white dark:bg-[#1A1F26] border-2 transition-colors space-y-2 ${
+                      missingPrice
+                        ? 'border-[#EE754C]/70'
+                        : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span className="w-5 h-5 rounded-full bg-[#EAF3FA] dark:bg-blue-950/60 text-[#2B7BBE] dark:text-blue-300 font-black text-[10px] flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={item.name}
+                          onChange={(e) => updateItem(item.id, { name: e.target.value })}
+                          placeholder="Nombre del producto"
+                          className="flex-1 min-w-0 text-xs sm:text-sm font-black text-[#252524] dark:text-white bg-transparent border-b border-transparent focus:border-[#2B7BBE] focus:outline-none py-0.5"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {item.matchedProductId ? (
+                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-[#F4F8E8] dark:bg-lime-950/60 text-[#5B781E] dark:text-[#B0CC5D] border border-[#B0CC5D]/40">
+                            En stock
+                          </span>
+                        ) : missingPrice ? (
+                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/50 text-[#EE754C] border border-orange-200 dark:border-orange-800">
+                            Falta precio
+                          </span>
+                        ) : null}
+
+                        {parsedTx.items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeItem(item.id)}
+                            title="Quitar este producto"
+                            className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-sm">close</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Quantity, Unit Price & Subtotal row */}
+                    <div className="grid grid-cols-3 gap-2 items-end">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-0.5">
+                          Cant. ({item.unit})
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.1"
+                          value={item.quantity || ''}
+                          onChange={(e) =>
+                            updateItem(item.id, { quantity: parseFloat(e.target.value) || 0 })
+                          }
+                          className="w-full px-2 py-1.5 text-xs font-black rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#20252D] text-[#252524] dark:text-white focus:outline-none focus:border-[#2B7BBE]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-0.5">
+                          Precio Unit.
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                            Bs.
+                          </span>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            placeholder="0.00"
+                            value={item.unitPrice ?? ''}
+                            onChange={(e) => {
+                              const val = parseFloat(e.target.value);
+                              updateItem(item.id, {
+                                unitPrice: isNaN(val) ? null : val,
+                                priceSource: isNaN(val) || val <= 0 ? 'missing' : 'spoken_unit',
+                              });
+                            }}
+                            className={`w-full pl-7 pr-2 py-1.5 text-xs font-black rounded-lg border bg-[#F6F8FA] dark:bg-[#20252D] text-[#252524] dark:text-white focus:outline-none focus:border-[#2B7BBE] ${
+                              missingPrice
+                                ? 'border-[#EE754C] ring-1 ring-[#EE754C]/30'
+                                : 'border-slate-300 dark:border-slate-700'
+                            }`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-right pb-1">
+                        <span className="block text-[10px] font-bold text-slate-400 uppercase">
+                          Subtotal
+                        </span>
+                        <span className="text-xs sm:text-sm font-black text-[#2B7BBE] dark:text-[#60A5FA]">
+                          {item.subtotal !== null ? `Bs. ${item.subtotal.toFixed(2)}` : '—'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                );
+              })}
+            </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-stone-600 uppercase mb-0.5">
-                    Cantidad ({parsedTx.unidad})
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={parsedTx.cantidad}
-                    onChange={(e) =>
-                      setParsedTx({ ...parsedTx, cantidad: parseFloat(e.target.value) || 1 })
-                    }
-                    className="w-full px-3 py-1.5 text-sm font-semibold rounded-lg border border-stone-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                  />
-                </div>
+            {/* Add another product button */}
+            <button
+              type="button"
+              onClick={addEmptyItem}
+              className="w-full py-2 rounded-xl border border-dashed border-[#2B7BBE]/50 text-[#2B7BBE] dark:text-[#60A5FA] hover:bg-[#EAF3FA] dark:hover:bg-blue-950/30 text-xs font-black flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-base">add</span>
+              <span>Agregar otro producto</span>
+            </button>
+
+            {/* Método de Pago y Fiado */}
+            <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Pago:</span>
+                <button
+                  type="button"
+                  onClick={() => setParsedTx({ ...parsedTx, metodoPago: 'efectivo' })}
+                  className={`text-xs px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                    parsedTx.metodoPago === 'efectivo'
+                      ? 'bg-[#F4F8E8] dark:bg-lime-950/60 text-[#5B781E] dark:text-[#B0CC5D] border border-[#B0CC5D]'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  💵 Efectivo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setParsedTx({ ...parsedTx, metodoPago: 'qr' })}
+                  className={`text-xs px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                    parsedTx.metodoPago === 'qr'
+                      ? 'bg-[#EAF3FA] dark:bg-blue-950/60 text-[#2B7BBE] dark:text-blue-300 border border-[#2B7BBE]'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  📱 QR
+                </button>
               </div>
 
-              {/* Método de Pago y Fiado */}
-              <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-stone-600">Pago:</span>
-                  <button
-                    type="button"
-                    onClick={() => setParsedTx({ ...parsedTx, metodoPago: 'efectivo' })}
-                    className={`text-xs px-2.5 py-1 rounded-md font-bold cursor-pointer ${
-                      parsedTx.metodoPago === 'efectivo'
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-stone-100 text-stone-600'
-                    }`}
-                  >
-                    💵 Efectivo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setParsedTx({ ...parsedTx, metodoPago: 'qr' })}
-                    className={`text-xs px-2.5 py-1 rounded-md font-bold cursor-pointer ${
-                      parsedTx.metodoPago === 'qr'
-                        ? 'bg-purple-100 text-purple-800 border border-purple-300'
-                        : 'bg-stone-100 text-stone-600'
-                    }`}
-                  >
-                    📱 QR
-                  </button>
-                </div>
-
-                {parsedTx.tipo === 'venta' && (
-                  <label className="flex items-center gap-1.5 text-xs font-bold text-stone-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={parsedTx.esFiado}
-                      onChange={(e) => setParsedTx({ ...parsedTx, esFiado: e.target.checked })}
-                      className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
-                    />
-                    <span>¿Venta Fiada (Crédito)?</span>
-                  </label>
-                )}
-              </div>
-
-              {/* Nombre cliente fiado si aplica */}
-              {parsedTx.tipo === 'venta' && parsedTx.esFiado && (
-                <div className="pt-1">
-                  <label className="block text-[11px] font-bold text-amber-800 uppercase mb-0.5">
-                    Nombre del Cliente Fiado
-                  </label>
+              {parsedTx.tipo === 'venta' && (
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
-                    type="text"
-                    value={parsedTx.clienteFiado || ''}
-                    onChange={(e) => setParsedTx({ ...parsedTx, clienteFiado: e.target.value })}
-                    placeholder="Ej: Don Pedro, Sra. Carmen"
-                    className="w-full px-3 py-1.5 text-sm rounded-lg border border-amber-300 bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    type="checkbox"
+                    checked={parsedTx.esFiado}
+                    onChange={(e) => setParsedTx({ ...parsedTx, esFiado: e.target.checked })}
+                    className="w-4 h-4 rounded text-[#EE754C] focus:ring-[#EE754C]"
                   />
-                </div>
+                  <span>¿Venta Fiada?</span>
+                </label>
               )}
             </div>
 
-            {/* Action Buttons */}
-            <div className="mt-4 pt-3 border-t border-stone-200 flex gap-2">
+            {/* Nombre cliente fiado si aplica */}
+            {parsedTx.tipo === 'venta' && parsedTx.esFiado && (
+              <div className="pt-1">
+                <label className="block text-[11px] font-bold text-amber-800 dark:text-amber-300 uppercase mb-0.5">
+                  Nombre del Cliente Fiado
+                </label>
+                <input
+                  type="text"
+                  value={parsedTx.clienteFiado || ''}
+                  onChange={(e) => setParsedTx({ ...parsedTx, clienteFiado: e.target.value })}
+                  placeholder="Ej: Don Pedro, Sra. Carmen"
+                  className="w-full px-3 py-1.5 text-sm rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 text-[#252524] dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                />
+              </div>
+            )}
+
+            {/* Grand Total & Action Buttons */}
+            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 flex gap-2">
               <button
                 type="button"
                 onClick={startListening}
-                className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-base">mic</span>
-                <span>Hablar de nuevo</span>
+                <span>Repetir</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleConfirmTransaction}
-                disabled={parsedTx.monto <= 0}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-stone-300 text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                disabled={hasInvalidItems || totalAmount <= 0}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#2B7BBE] hover:bg-[#1D649D] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-lg">check_circle</span>
                 <span>
-                  Confirmar y Anotar {parsedTx.tipo === 'venta' ? '+Bs.' : '-Bs.'} {parsedTx.monto.toFixed(2)}
+                  Anotar {parsedTx.tipo === 'venta' ? '+Bs.' : '-Bs.'} {totalAmount.toFixed(2)}
                 </span>
               </button>
             </div>

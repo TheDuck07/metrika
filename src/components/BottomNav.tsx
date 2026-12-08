@@ -12,6 +12,7 @@ export const BottomNav: React.FC = () => {
 
   return (
     <nav
+      aria-label="Navegación principal"
       className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#1A1F26]/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] select-none transition-colors pb-[env(safe-area-inset-bottom,0px)]"
       data-active-classes="text-[#2B7BBE] dark:text-[#60A5FA] font-bold"
     >
@@ -55,6 +56,7 @@ export const BottomNav: React.FC = () => {
           aria-current={currentScreen === 'inicio' ? 'page' : undefined}
           onClick={(e) => handleNav('inicio', e)}
           className="flex flex-col items-center justify-center min-w-[64px] min-h-[48px] -mt-6 transition-transform active:scale-95 group"
+          aria-label="Registrar venta rápida"
           title="Registrar venta rápida"
         >
           <div

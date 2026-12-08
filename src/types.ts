@@ -22,6 +22,17 @@ export interface Product {
 
 export type TransactionType = 'venta' | 'compra' | 'gasto';
 
+export type PaymentMethod = 'efectivo' | 'qr' | 'tarjeta' | 'transferencia';
+
+export interface TransactionItem {
+  producto: string;
+  cantidad: number;
+  unidad?: string;
+  precioUnitario: number;
+  subtotal: number;
+  matchedProductId?: string;
+}
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -33,6 +44,8 @@ export interface Transaction {
   time: string;
   productId?: string;
   qty?: number;
+  paymentMethod?: PaymentMethod;
+  items?: TransactionItem[];
   receiptImage?: string;
 }
 

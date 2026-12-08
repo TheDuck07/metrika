@@ -149,7 +149,7 @@ export const InicioScreen: React.FC = () => {
       }
       const title = customSaleTitle.trim() || 'Venta rápida de mostrador';
       const finalTitle = saleIsFiado && saleFiadoClient.trim() ? `${title} (Fiado a ${saleFiadoClient.trim()})` : title;
-      recordDirectSale(finalTitle, amt, 'Venta Rápida');
+      recordDirectSale(finalTitle, amt, 'Venta Rápida', salePaymentMethod);
     } else {
       if (!selectedProduct) {
         showToast('Por favor selecciona un producto', 'warning');
@@ -158,7 +158,7 @@ export const InicioScreen: React.FC = () => {
       const title = saleIsFiado && saleFiadoClient.trim()
         ? `${selectedProduct.name} (Fiado a ${saleFiadoClient.trim()})`
         : selectedProduct.name;
-      recordSale(selectedProduct.id, saleQty, title, selectedProduct.price * saleQty);
+      recordSale(selectedProduct.id, saleQty, title, selectedProduct.price * saleQty, salePaymentMethod);
     }
 
     showToast(`¡Venta registrada con éxito! +Bs. ${currentSaleSubtotal.toFixed(2)}`, 'success');
@@ -215,8 +215,8 @@ export const InicioScreen: React.FC = () => {
   // Friendly Bolivian Greeting Name
   const ownerGreetingName = storeInfo.owner
     ? (storeInfo.owner.startsWith('Doña ') || storeInfo.owner.startsWith('Don ')
-        ? storeInfo.owner.split(' ').slice(0, 2).join(' ')
-        : storeInfo.owner.split(' ')[0])
+      ? storeInfo.owner.split(' ').slice(0, 2).join(' ')
+      : storeInfo.owner.split(' ')[0])
     : (user?.name || 'Comerciante');
 
   const lowStockCount = products.filter((p) => p.stock <= p.minStock).length;
@@ -351,20 +351,20 @@ export const InicioScreen: React.FC = () => {
               }}
               className="bg-gradient-to-br from-[#EE754C] via-[#EE754C] to-[#DC592E] hover:brightness-105 active:scale-95 text-white p-2.5 sm:p-3 rounded-2xl sm:rounded-3xl flex flex-col items-center justify-between text-center shadow-md shadow-orange-600/25 border border-orange-300/40 transition-all cursor-pointer min-h-[142px] sm:min-h-[152px] overflow-hidden group"
             >
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 text-white flex items-center justify-center backdrop-blur-xs shadow-xs group-hover:scale-105 transition-transform mt-0.5 shrink-0 border border-white/25">
-                <span className="material-symbols-outlined text-[22px] sm:text-[24px]">photo_camera</span>
-              </div>
-              <div className="my-1 w-full px-0.5">
-                <span className="text-[12px] sm:text-xs font-black text-white leading-tight block truncate drop-shadow-xs">
-                  Con Cámara
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 text-white flex items-center justify-center backdrop-blur-xs shadow-xs group-hover:scale-105 transition-transform mt-0.5 shrink-0 border border-white/25">
+                  <span className="material-symbols-outlined text-[22px] sm:text-[24px]">photo_camera</span>
+                </div>
+                <div className="my-1 w-full px-0.5">
+                  <span className="text-[12px] sm:text-xs font-black text-white leading-tight block truncate drop-shadow-xs">
+                    Con Cámara
+                  </span>
+                  <span className="text-[10px] text-white/90 font-semibold block mt-0.5 truncate">
+                    Foto mostrador
+                  </span>
+                </div>
+                <span className="text-[8px] sm:text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/35 backdrop-blur-xs leading-tight">
+                  IA RÁPIDA
                 </span>
-                <span className="text-[10px] text-white/90 font-semibold block mt-0.5 truncate">
-                  Foto mostrador
-                </span>
-              </div>
-              <span className="text-[8px] sm:text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/35 backdrop-blur-xs leading-tight">
-                IA RÁPIDA
-              </span>
             </button>
 
             {/* OPCIÓN 2: POR VOZ (100% Verde Limón oficial de marca) */}
@@ -373,20 +373,20 @@ export const InicioScreen: React.FC = () => {
               onClick={() => setShowVoiceModal(true)}
               className="bg-gradient-to-br from-[#8EA838] via-[#859E30] to-[#728A25] hover:brightness-105 active:scale-95 text-white p-2.5 sm:p-3 rounded-2xl sm:rounded-3xl flex flex-col items-center justify-between text-center shadow-md shadow-lime-900/25 border border-lime-300/40 transition-all cursor-pointer min-h-[142px] sm:min-h-[152px] overflow-hidden group"
             >
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 text-white flex items-center justify-center backdrop-blur-xs shadow-xs group-hover:scale-105 transition-transform mt-0.5 shrink-0 border border-white/25">
-                <span className="material-symbols-outlined text-[22px] sm:text-[24px]">mic</span>
-              </div>
-              <div className="my-1 w-full px-0.5">
-                <span className="text-[12px] sm:text-xs font-black text-white leading-tight block truncate drop-shadow-xs">
-                  Por Voz
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 text-white flex items-center justify-center backdrop-blur-xs shadow-xs group-hover:scale-105 transition-transform mt-0.5 shrink-0 border border-white/25">
+                  <span className="material-symbols-outlined text-[22px] sm:text-[24px]">mic</span>
+                </div>
+                <div className="my-1 w-full px-0.5">
+                  <span className="text-[12px] sm:text-xs font-black text-white leading-tight block truncate drop-shadow-xs">
+                    Por Voz
+                  </span>
+                  <span className="text-[10px] text-white/90 font-semibold block mt-0.5 truncate">
+                    Di lo que vendes
+                  </span>
+                </div>
+                <span className="text-[8px] sm:text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/35 backdrop-blur-xs leading-tight">
+                  AUTOMÁTICO
                 </span>
-                <span className="text-[10px] text-white/90 font-semibold block mt-0.5 truncate">
-                  Di lo que vendes
-                </span>
-              </div>
-              <span className="text-[8px] sm:text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/35 backdrop-blur-xs leading-tight">
-                AUTOMÁTICO
-              </span>
             </button>
 
             {/* OPCIÓN 3: VENTA 2 PASOS (100% Azul Metrika oficial de marca) */}
@@ -401,20 +401,20 @@ export const InicioScreen: React.FC = () => {
               }}
               className="bg-gradient-to-br from-[#2B7BBE] via-[#2470AE] to-[#1C5B8F] hover:brightness-105 active:scale-95 text-white p-2.5 sm:p-3 rounded-2xl sm:rounded-3xl flex flex-col items-center justify-between text-center shadow-md shadow-blue-600/25 border border-blue-300/40 transition-all cursor-pointer min-h-[142px] sm:min-h-[152px] overflow-hidden group"
             >
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 text-white flex items-center justify-center backdrop-blur-xs shadow-xs group-hover:scale-105 transition-transform mt-0.5 shrink-0 border border-white/25">
-                <span className="material-symbols-outlined text-[22px] sm:text-[24px]">point_of_sale</span>
-              </div>
-              <div className="my-1 w-full px-0.5">
-                <span className="text-[12px] sm:text-xs font-black text-white leading-tight block truncate drop-shadow-xs">
-                  Venta 2 Pasos
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 text-white flex items-center justify-center backdrop-blur-xs shadow-xs group-hover:scale-105 transition-transform mt-0.5 shrink-0 border border-white/25">
+                  <span className="material-symbols-outlined text-[22px] sm:text-[24px]">point_of_sale</span>
+                </div>
+                <div className="my-1 w-full px-0.5">
+                  <span className="text-[12px] sm:text-xs font-black text-white leading-tight block truncate drop-shadow-xs">
+                    Venta 2 Pasos
+                  </span>
+                  <span className="text-[10px] text-white/90 font-semibold block mt-0.5 truncate">
+                    Toca y cobra
+                  </span>
+                </div>
+                <span className="text-[8px] sm:text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/35 backdrop-blur-xs leading-tight">
+                  MANUAL
                 </span>
-                <span className="text-[10px] text-white/90 font-semibold block mt-0.5 truncate">
-                  Toca y cobra
-                </span>
-              </div>
-              <span className="text-[8px] sm:text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/35 backdrop-blur-xs leading-tight">
-                MANUAL
-              </span>
             </button>
           </div>
 
@@ -509,13 +509,12 @@ export const InicioScreen: React.FC = () => {
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        tx.type === 'venta'
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${tx.type === 'venta'
                           ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300'
                           : tx.type === 'compra'
-                          ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300'
-                          : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300'
-                      }`}
+                            ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300'
+                            : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300'
+                        }`}
                     >
                       <span className="material-symbols-outlined text-[20px]">
                         {tx.type === 'venta' ? 'point_of_sale' : tx.type === 'compra' ? 'local_shipping' : 'receipt'}
@@ -530,7 +529,11 @@ export const InicioScreen: React.FC = () => {
                           {tx.time || 'Hoy'}
                         </span>
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          {tx.paymentMethod === 'qr' ? '📱 QR' : '💵 Efectivo'}
+                          {tx.paymentMethod === 'qr' || tx.paymentMethod === 'transferencia'
+                            ? '📱 QR'
+                            : tx.paymentMethod === 'tarjeta'
+                            ? '💳 Tarjeta'
+                            : '💵 Efectivo'}
                         </span>
                       </div>
                     </div>
@@ -538,11 +541,10 @@ export const InicioScreen: React.FC = () => {
 
                   <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`text-sm font-black ${
-                        tx.type === 'venta'
+                      className={`text-sm font-black ${tx.type === 'venta'
                           ? 'text-emerald-600 dark:text-emerald-400'
                           : 'text-rose-600 dark:text-rose-400'
-                      }`}
+                        }`}
                     >
                       {tx.type === 'venta' ? '+' : '-'}Bs. {tx.amount.toFixed(2)}
                     </span>
@@ -601,22 +603,20 @@ export const InicioScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSaleType('producto')}
-                    className={`py-2 rounded-lg transition-all cursor-pointer ${
-                      saleType === 'producto'
+                    className={`py-2 rounded-lg transition-all cursor-pointer ${saleType === 'producto'
                         ? 'bg-[#1E70BA] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300'
-                    }`}
+                      }`}
                   >
                     Productos de Tienda
                   </button>
                   <button
                     type="button"
                     onClick={() => setSaleType('monto')}
-                    className={`py-2 rounded-lg transition-all cursor-pointer ${
-                      saleType === 'monto'
+                    className={`py-2 rounded-lg transition-all cursor-pointer ${saleType === 'monto'
                         ? 'bg-[#1E70BA] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300'
-                    }`}
+                      }`}
                   >
                     Monto Directo (Bs.)
                   </button>
@@ -637,11 +637,10 @@ export const InicioScreen: React.FC = () => {
                             key={p.id}
                             type="button"
                             onClick={() => setSelectedProductId(p.id)}
-                            className={`p-3 rounded-2xl text-left border-2 transition-all cursor-pointer active:scale-95 flex flex-col justify-between ${
-                              isSelected
+                            className={`p-3 rounded-2xl text-left border-2 transition-all cursor-pointer active:scale-95 flex flex-col justify-between ${isSelected
                                 ? 'bg-[#EAF2F9] dark:bg-[#1E293B] border-[#1E70BA] shadow-md scale-[1.02]'
                                 : 'bg-white dark:bg-[#20252D] border-slate-200 dark:border-slate-700 hover:border-slate-400'
-                            }`}
+                              }`}
                           >
                             <span className="font-extrabold text-xs text-slate-900 dark:text-white truncate block">
                               {p.name}
@@ -789,11 +788,10 @@ export const InicioScreen: React.FC = () => {
                         setSalePaymentMethod('efectivo');
                         setSaleIsFiado(false);
                       }}
-                      className={`p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${
-                        salePaymentMethod === 'efectivo' && !saleIsFiado
+                      className={`p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${salePaymentMethod === 'efectivo' && !saleIsFiado
                           ? 'bg-[#EBF5EC] dark:bg-[#1B2F23] border-[#2D8A4E] text-[#2D8A4E] dark:text-emerald-300 shadow-xs ring-2 ring-[#9EC84A]/30'
                           : 'bg-white dark:bg-[#20252D] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       <span className="material-symbols-outlined text-2xl">payments</span>
                       <span className="font-bold text-[11px]">Efectivo</span>
@@ -805,11 +803,10 @@ export const InicioScreen: React.FC = () => {
                         setSalePaymentMethod('tarjeta');
                         setSaleIsFiado(false);
                       }}
-                      className={`p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${
-                        salePaymentMethod === 'tarjeta' && !saleIsFiado
+                      className={`p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${salePaymentMethod === 'tarjeta' && !saleIsFiado
                           ? 'bg-[#EAF2F9] dark:bg-[#162738] border-[#1E70BA] text-[#1E70BA] dark:text-[#60A5FA] shadow-xs'
                           : 'bg-white dark:bg-[#20252D] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       <span className="material-symbols-outlined text-2xl">credit_card</span>
                       <span className="font-bold text-[11px]">Tarjeta</span>
@@ -821,11 +818,10 @@ export const InicioScreen: React.FC = () => {
                         setSalePaymentMethod('transferencia');
                         setSaleIsFiado(false);
                       }}
-                      className={`p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${
-                        salePaymentMethod === 'transferencia' && !saleIsFiado
+                      className={`p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 ${salePaymentMethod === 'transferencia' && !saleIsFiado
                           ? 'bg-[#EAF2F9] dark:bg-[#162738] border-[#1E70BA] text-[#1E70BA] dark:text-[#60A5FA] shadow-xs'
                           : 'bg-white dark:bg-[#20252D] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       <span className="material-symbols-outlined text-2xl">qr_code_scanner</span>
                       <span className="font-bold text-[11px]">QR / Transf.</span>

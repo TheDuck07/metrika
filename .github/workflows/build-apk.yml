@@ -60,27 +60,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
-          tag_name: v2.0
-          name: "Metrika v2.0 - APK Android Oficial con Logo Transparente"
+          tag_name: v3.0
+          name: "Metrika v3.0 - Voz Multi-Producto, Reportes Claros y W3C Android"
           make_latest: true
           draft: false
           prerelease: false
           body: |
-            ### 📱 Metrika v2.0 - Release Oficial Android
+            ### 📱 Metrika v3.0 - Release Oficial Android
 
-            APK Android generado automáticamente con la versión 2.0 y el logo oficial transparente de Metrika:
+            APK Android generado automáticamente con la versión **3.0** (`versionCode 300`):
 
-            - 🏷️ **Logo Oficial Transparente en la APK Android**: Iconos launcher adaptativos y redondos (`ic_launcher`, `ic_launcher_round`, `ic_launcher_foreground`) con fondo transparente y diseño limpio.
-            - 🔐 **Inicio con Google Real y Limpio**: Conexión con tu cuenta de Google sin simulaciones ni errores de autorización.
-            - 👤 **Sistema de Cuentas y Perfil**: Cierre de sesión, gestión de nombre de tienda, foto de perfil personalizada y selector de tema Claro / Oscuro.
-            - 🌸 **Reconocimiento Visual Offline**: Identificación inteligente de productos (ramos de flores, abarrotes, bebidas) mediante análisis de píxeles sin conexión.
-            - 🎙️ **Dictado por Voz Offline**: Compatible con el micrófono integrado de Android (Gboard) y procesador NLP local sin conexión.
-            - 📊 **Exportador Excel Funcional**: Descarga directa de reportes de ventas y balance a formatos CSV y hojas de cálculo.
-            - 👵 **Accesibilidad para Adultos Mayores**: Botones de gran tamaño, contraste visual optimizado y tipografía clara.
-            - 🔑 **Inicio con Google Real**: Compatibilidad con Google Identity Services (GIS), inicio con tu propio correo `@gmail.com` y funcionamiento continuo en modo offline.
-            - 📊 **Exportador Excel Funcional**: Descarga directa de reportes de ventas y balance a formatos CSV con BOM UTF-8 y hoja de cálculo `.xls`, además de copiado al portapapeles en 1 toque.
-            - 📸 **Inventario con Cámara IA y Modo Manual**: Agregado de productos por fotografía de etiquetas con IA, dictado por voz o ingreso manual.
-            - 👵 **Accesibilidad para Adultos Mayores**: Botones de gran tamaño, contraste visual optimizado y tipografía clara.
+            - 🎙️ **Dictado por Voz Multi-Producto (Sin Datos al Azar)**: Detecta uno o varios productos en una misma frase, extrae con precisión cantidad, precio unitario o total, coincide con tu inventario real y nunca inventa precios aleatorios.
+            - 📊 **Reportes Claros y Específicos**: Resumen en palabras sencillas (*"Lo que vendiste"*, *"Te quedó libre"*, *"Compras de surtido"*, *"Gastos del local"*), desglose de **Efectivo vs QR**, fiados, mejor día/semana, gráfico separado de Ventas vs Salidas, ranking multi-producto y alertas de productos por acabarse.
+            - ♿ **Estándares W3C (WCAG 2.1 AA) y Responsividad Android**: Zoom habilitado (`user-scalable`), contraste verificado `>= 4.5:1`, áreas táctiles `>= 48dp`, soporte de *safe-area* (notch y barra de gestos), *TalkBack* (`role="dialog"`, `aria-label`) y `prefers-reduced-motion`.
+            - 🎨 **Identidad Visual Oficial**: Tarjetas de acción con color sólido distintivo (Naranja Cámara, Verde Voz, Azul 2 Pasos) y logo oficial transparente en el APK.
+            - 🛠️ **Correcciones Técnicas**: Eliminación de transacciones en Inicio, persistencia de método de pago e ítems por venta, exportación a Excel reparada en Historial y compilación limpia con 0 errores TypeScript.
           files: android/app/build/outputs/apk/debug/app-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

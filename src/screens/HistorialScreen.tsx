@@ -145,7 +145,7 @@ export const HistorialScreen: React.FC = () => {
           balanceNeto: totalIncome - totalExpense,
         },
       },
-      `Historial_Metrika_${startDate.replace(/\//g, '-')}_al_${endDate.replace(/\//g, '-')}.xls`
+      'xls'
     );
 
     showToast(res.message, res.success ? 'success' : 'warning');

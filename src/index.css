@@ -41,7 +41,15 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Base typography with offline system fallbacks */
+/* Base typography with offline system fallbacks & WCAG 1.4.10 Reflow protection */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
@@ -65,13 +73,25 @@ body {
 
 /* Global focus states compliant with WCAG 2.4.7 (Focus Visible) */
 :focus-visible {
-  outline: 2px solid #1E70BA;
+  outline: 2px solid #2B7BBE;
   outline-offset: 2px;
 }
 
 .dark :focus-visible {
-  outline: 2px solid #9EC84A;
+  outline: 2px solid #B0CC5D;
   outline-offset: 2px;
+}
+
+/* WCAG 2.1 SC 2.3.3: Respect Android "Remove animations" accessibility setting */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .dark input::placeholder,

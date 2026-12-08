@@ -1,11 +1,11 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { Product, Transaction, StoreInfo, ScreenId, UserSession } from '../types';
+import { Product, Transaction, StoreInfo, ScreenId, UserSession, PaymentMethod } from '../types';
 import { getTodayDateStr, getYesterdayDateStr, formatNowTime } from '../utils/dateUtils';
 
 interface StoreContextType {
   user: UserSession | null;
   login: (identity: string, pin: string) => Promise<boolean>;
-  loginWithGoogle: (credentialOrData: any) => Promise<boolean>;
+  loginWithGoogle: (credentialOrData?: any) => Promise<boolean>;
   registerUser: (data: { storeName: string; ownerName: string; phone?: string; email?: string; pin: string }) => Promise<boolean>;
   logout: () => Promise<void>;
   storeInfo: StoreInfo;
@@ -15,8 +15,9 @@ interface StoreContextType {
   addProduct: (newProduct: Omit<Product, 'id'>) => void;
   deleteProduct: (id: string) => void;
   transactions: Transaction[];
-  recordSale: (productId: string, qty: number, customTitle?: string, customAmount?: number) => void;
-  recordDirectSale: (title: string, amount: number, category?: string) => void;
+  deleteTransaction: (id: string) => void;
+  recordSale: (productId: string, qty: number, customTitle?: string, customAmount?: number, paymentMethod?: PaymentMethod) => void;
+  recordDirectSale: (title: string, amount: number, category?: string, paymentMethod?: PaymentMethod) => void;
   recordPurchase: (title: string, amount: number, category?: string, productId?: string, qty?: number) => void;
   recordExpense: (title: string, amount: number, category: string) => void;
   recordScannedTransaction: (params: {
@@ -26,6 +27,7 @@ interface StoreContextType {
     category: string;
     date?: string;
     time?: string;
+    paymentMethod?: PaymentMethod;
     receiptImage?: string;
     items?: Array<{
       producto: string;
@@ -232,6 +234,7 @@ interface OfflineUserRecord {
   phone?: string;
   email?: string;
   pin?: string;
+  createdAt?: string;
 }
 
 const DEFAULT_DEMO_USER: OfflineUserRecord = {
@@ -292,6 +295,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             id: 'user-demo',
             name: 'Don Lucho',
             storeName: 'Abarrotes Don Lucho',
+            authProvider: 'local',
             token: 'demo-token',
           };
         }
@@ -615,6 +619,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         storeName: localUser.storeName,
         phone: localUser.phone,
         email: localUser.email,
+        authProvider: 'local',
         token: `offline-token-${localUser.id}-${Date.now()}`,
       };
       localStorage.setItem(STORAGE_KEYS.TOKEN, sessionUser.token);
@@ -724,6 +729,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           storeName: found.storeName,
           phone: found.phone,
           email: found.email,
+          authProvider: 'local',
           token: `offline-token-${found.id}-${Date.now()}`,
         };
       }
@@ -905,30 +911,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     // Offline registration fallback
-    if (!sessionUser) {
-      const offlineId = `user-local-${Date.now()}`;
-      sessionUser = {
-        id: offlineId,
-        name: params.ownerName.trim(),
-        storeName: params.storeName.trim() || `Tienda de ${params.ownerName.trim()}`,
-        phone: params.phone?.trim(),
-        email: params.email?.trim(),
-        token: `offline-token-${offlineId}`,
-      };
-    }
+    const finalSessionUser: UserSession = sessionUser ?? {
+      id: `user-local-${Date.now()}`,
+      name: params.ownerName.trim(),
+      storeName: params.storeName.trim() || `Tienda de ${params.ownerName.trim()}`,
+      phone: params.phone?.trim(),
+      email: params.email?.trim(),
+      authProvider: 'local',
+      token: `offline-token-${Date.now()}`,
+    };
 
-    localStorage.setItem(STORAGE_KEYS.TOKEN, sessionUser.token);
-    localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(sessionUser));
+    localStorage.setItem(STORAGE_KEYS.TOKEN, finalSessionUser.token);
+    localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(finalSessionUser));
     saveLocalOfflineUser({
-      id: sessionUser.id,
-      name: sessionUser.name,
-      storeName: sessionUser.storeName,
-      phone: sessionUser.phone,
-      email: sessionUser.email,
+      id: finalSessionUser.id,
+      name: finalSessionUser.name,
+      storeName: finalSessionUser.storeName,
+      phone: finalSessionUser.phone,
+      email: finalSessionUser.email,
       pin: params.pin.trim(),
     });
 
-    setUser(sessionUser);
+    setUser(finalSessionUser);
 
     const newInfo: StoreInfo = {
       name: params.storeName || `Tienda de ${params.ownerName}`,
@@ -942,7 +946,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStoreInfo(newInfo);
     setProducts(cleanProducts);
     setTransactions(cleanTransactions);
-    persistStoreData(newInfo, cleanProducts, cleanTransactions, sessionUser);
+    persistStoreData(newInfo, cleanProducts, cleanTransactions, finalSessionUser);
     refreshAvailableStores();
 
     showToast(`¡Cuenta creada con éxito! Bienvenido a ${params.storeName}`, 'success');
@@ -1052,7 +1056,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast('Producto eliminado del inventario', 'info');
   };
 
-  const recordSale = (productId: string, qty: number, customTitle?: string, customAmount?: number) => {
+  const deleteTransaction = (id: string) => {
+    setTransactions((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      persistStoreData(storeInfo, products, next);
+      return next;
+    });
+  };
+
+  const recordSale = (
+    productId: string,
+    qty: number,
+    customTitle?: string,
+    customAmount?: number,
+    paymentMethod: PaymentMethod = 'efectivo'
+  ) => {
     const prod = products.find((p) => p.id === productId);
     const title = customTitle || (prod ? `${qty} ${prod.unit}. ${prod.name}` : `Venta de mostrador`);
     const amount = customAmount !== undefined ? customAmount : prod ? prod.price * qty : 10;
@@ -1076,6 +1094,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       time: formatNowTime(),
       productId,
       qty,
+      paymentMethod,
     };
 
     setTransactions((prev) => {
@@ -1086,7 +1105,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast(`Venta registrada: +Bs. ${amount.toFixed(2)}`, 'success');
   };
 
-  const recordDirectSale = (title: string, amount: number, category: string = 'Venta Rápida') => {
+  const recordDirectSale = (
+    title: string,
+    amount: number,
+    category: string = 'Venta Rápida',
+    paymentMethod: PaymentMethod = 'efectivo'
+  ) => {
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       type: 'venta',
@@ -1096,6 +1120,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       amount,
       date: getTodayDateStr(),
       time: formatNowTime(),
+      paymentMethod,
     };
     setTransactions((prev) => {
       const next = [newTx, ...prev];
@@ -1169,6 +1194,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     category: string;
     date?: string;
     time?: string;
+    paymentMethod?: PaymentMethod;
     receiptImage?: string;
     items?: Array<{
       producto: string;
@@ -1212,6 +1238,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setProducts(updatedProducts);
     }
 
+    const mappedItems = params.items?.map((it) => {
+      const unitPrice = it.precioUnitario && it.precioUnitario > 0 ? it.precioUnitario : 0;
+      const qty = it.cantidad > 0 ? it.cantidad : 1;
+      return {
+        producto: it.producto,
+        cantidad: qty,
+        unidad: it.unidad || 'ud',
+        precioUnitario: unitPrice,
+        subtotal: Math.round(unitPrice * qty * 100) / 100,
+        matchedProductId: it.matchedProductId,
+      };
+    });
+
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       type: params.tipo,
@@ -1221,6 +1260,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       amount: params.amount,
       date: params.date || getTodayDateStr(),
       time: params.time || formatNowTime(),
+      qty: mappedItems ? mappedItems.reduce((s, i) => s + i.cantidad, 0) : 1,
+      paymentMethod: params.paymentMethod || 'efectivo',
+      items: mappedItems,
       receiptImage: params.receiptImage,
     };
 
@@ -1261,6 +1303,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addProduct,
       deleteProduct,
       transactions,
+      deleteTransaction,
       recordSale,
       recordDirectSale,
       recordPurchase,

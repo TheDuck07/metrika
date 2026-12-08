@@ -753,24 +753,31 @@ Extrae la siguiente información:
         ? inventory.slice(0, 50).map((p: any) => `- ID: ${p.id}, "${p.name}", Bs. ${p.price}, ${p.unit}, Cat: ${p.category}`).join('\n')
         : '';
 
-      const prompt = `Analiza la siguiente frase hablada por un comerciante de una tienda de barrio o abarrotes en Bolivia y extrae los datos de la transacción comercial.
+      const prompt = `Analiza la siguiente frase hablada por un comerciante de una tienda de barrio o abarrotes en Bolivia y extrae TODOS los productos o conceptos mencionados.
 Frase del comerciante: "${text.trim()}"
 
-Inventario disponible en la tienda (para hacer coincidencia de producto si aplica):
+Inventario disponible en la tienda (úsalo SOLO si el producto mencionado coincide claramente con uno del inventario):
 ${inventorySample || 'No hay inventario cargado.'}
 
-Determina:
-1. tipo: "venta", "compra" (reabastecimiento/mercadería comprada), o "gasto" (pago de luz, agua, alquiler, etc.)
-2. concepto: Nombre descriptivo claro y profesional (ej. "2 Coca-Cola 2L", "Pago de factura de luz", "5 kg de Arroz grano de oro")
-3. categoria: Categoría adecuada (ej. "Bebidas", "Abarrotes", "Lácteos", "Servicios Básicos", "Alquiler", "Limpieza", "Varios")
-4. monto: Monto numérico total en Bolivianos (Bs.). Si el usuario menciona la cantidad de un producto del inventario pero no el total, calcula: cantidad * precio_unitario. Si no hay forma de saber el monto, pon 0.
-5. cantidad: Cantidad numérica de unidades o kilos (por defecto 1).
-6. unidad: "ud", "kg", "L", "bolsa", "paquete", etc.
-7. matchedProductId: ID del producto si coincide claramente con alguno del inventario (o null).
-8. metodoPago: "efectivo" o "qr" (si dice que pagaron con QR o transferencia pon "qr", por defecto "efectivo").
-9. esFiado: true si la frase indica venta fiada / crédito / deuda (ej: "al fiado", "anotale a", "me debe").
-10. clienteFiado: Nombre del cliente fiado si se menciona (ej. "Don Carlos", "Doña María", o null).
-11. confidence: Nivel de certeza de 0 a 1.`;
+REGLAS ESTRICTAS (NO INVENTES DATOS AL AZAR):
+1. Si el comerciante menciona MÁS DE UN producto (ej: "2 Coca-Colas y 3 kilos de arroz", "un aceite a 13 bs y 2 leches a 6.50"), debes devolver CADA producto por separado dentro del arreglo "items".
+2. Para CADA ítem en "items":
+   - producto: Nombre exacto del producto mencionado (o el nombre del inventario si coincide claramente).
+   - cantidad: Cantidad numérica exacta mencionada (por defecto 1 si no dice cantidad).
+   - unidad: "ud", "kg", "L" según corresponda.
+   - precioUnitario: Precio por unidad en Bolivianos (Bs.).
+     * Si el usuario dijo "a X Bs" o "X cada uno", usa X como precioUnitario y calcula subtotal = cantidad * X.
+     * Si el usuario dijo "por X Bs" para ese ítem, usa X como subtotal y precioUnitario = X / cantidad.
+     * Si el usuario NO dijo precio pero el ítem coincide CLARAMENTE con el inventario, usa el precio del inventario.
+     * Si el usuario NO dijo precio Y NO está en el inventario, devuelve precioUnitario = 0 y subtotal = 0 (NUNCA inventes un precio al azar).
+   - subtotal: Total de ese ítem en Bs. (cantidad * precioUnitario), o 0 si no se conoce el precio.
+   - categoria: Categoría adecuada (ej. "Bebidas", "Abarrotes", "Lácteos", "Carnes", "Verduras / Frutas", "Servicios", "Alquiler", "Varios").
+   - matchedProductId: ID exacto del producto del inventario SOLO si coincide claramente; si no coincide, pon null (NUNCA fuerces una coincidencia falsa).
+3. tipo: "venta", "compra" (mercadería comprada) o "gasto" (luz, agua, alquiler, flete, etc.).
+4. metodoPago: "efectivo" o "qr" (por defecto "efectivo").
+5. esFiado: true si indica venta fiada / crédito / deuda, false en caso contrario.
+6. clienteFiado: Nombre del cliente fiado si se menciona, o null.
+7. confidence: Nivel de certeza de 0 a 1.`;
 
       const response = await ai.models.generateContent({
         model: getGeminiModel(),
@@ -781,18 +788,28 @@ Determina:
             type: Type.OBJECT,
             properties: {
               tipo: { type: Type.STRING, enum: ['venta', 'compra', 'gasto'] },
-              concepto: { type: Type.STRING },
-              categoria: { type: Type.STRING },
-              monto: { type: Type.NUMBER },
-              cantidad: { type: Type.NUMBER },
-              unidad: { type: Type.STRING },
-              matchedProductId: { type: Type.STRING, nullable: true },
               metodoPago: { type: Type.STRING, enum: ['efectivo', 'qr'] },
               esFiado: { type: Type.BOOLEAN },
               clienteFiado: { type: Type.STRING, nullable: true },
               confidence: { type: Type.NUMBER },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    producto: { type: Type.STRING },
+                    cantidad: { type: Type.NUMBER },
+                    unidad: { type: Type.STRING },
+                    precioUnitario: { type: Type.NUMBER },
+                    subtotal: { type: Type.NUMBER },
+                    categoria: { type: Type.STRING },
+                    matchedProductId: { type: Type.STRING, nullable: true },
+                  },
+                  required: ['producto', 'cantidad', 'unidad', 'precioUnitario', 'subtotal', 'categoria'],
+                },
+              },
             },
-            required: ['tipo', 'concepto', 'categoria', 'monto', 'cantidad', 'metodoPago', 'esFiado'],
+            required: ['tipo', 'metodoPago', 'esFiado', 'items'],
           },
         },
       });
